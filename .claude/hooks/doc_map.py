@@ -2,8 +2,8 @@
 """Build a compact map of the project's document chain.
 
 Used by:
-  - SessionStart hook:  python doc_map.py --hook session
-  - /doc-map skill:     python doc_map.py --format markdown
+  - SessionStart hook:  python3 doc_map.py --hook session
+  - /doc-map skill:     python3 doc_map.py --format markdown
 
 Read-only. Standard library only. UTF-8 output is forced for Windows consoles.
 """
@@ -31,12 +31,14 @@ DATE_PATTERNS = [
     re.compile(r"\*\*日期\*\*\s*[：:]\s*(20\d{2}-\d{2}-\d{2})"),
     re.compile(r"\*\*版本\*\*\s*[：:]\s*v\d+\.\d+\s*（(20\d{2}-\d{2}-\d{2})"),
     re.compile(r"方案版本记录\s*[：:]\s*v\d+\.\d+\s*（(20\d{2}-\d{2}-\d{2})"),
+    re.compile(r"[；;]\s*日期\s*[：:]?\s*(20\d{2}-\d{2}-\d{2})"),
 ]
 BASIS_PATTERN = re.compile(r"1_plan/index\.md`?\s*(v\d+\.\d+)")
 PENDING_PATTERN = re.compile(r"待核|待验证|待询价|待确认|待实测|待补")
 
 FILES = [
     ("1_plan/index.md", "主方案（权威源）"),
+    ("1_plan/index_v2.md", "开发计划（执行用，不替代主方案）"),
     ("2_report/index.md", "内部技术周报"),
     ("3_question/index.md", "八问解答"),
     ("4_purchase/index.md", "采购清单"),
@@ -114,7 +116,13 @@ def read_info(path: Path, role: str) -> DocInfo:
 
 def build_map() -> list[DocInfo]:
     root = project_root()
-    infos = [read_info(root / rel, role) for rel, role in FILES]
+    infos = [read_info(root / rel, role) for rel, role in FILES if role != "预留占位"]
+    known = {rel for rel, _ in FILES}
+    for path in sorted((root / "5_research").rglob("*.md")):
+        rel = path.relative_to(root).as_posix()
+        if rel not in known:
+            infos.append(read_info(path, "专项调研"))
+    infos.extend(read_info(root / rel, role) for rel, role in FILES if role == "预留占位")
     for rel in PROMPTS:
         p = root / rel
         infos.append(
@@ -133,6 +141,19 @@ def build_map() -> list[DocInfo]:
     return infos
 
 
+def placeholder_summary() -> str:
+    root = project_root()
+    paths = []
+    zero = root / "0_docs"
+    if zero.is_dir() and not any(zero.iterdir()):
+        paths.append("0_docs/")
+    for rel in ("5_research/hardware/index.md", "5_research/software/index.md"):
+        path = root / rel
+        if path.is_file() and path.stat().st_size == 0:
+            paths.append(rel)
+    return "、".join(f"`{path}`" for path in paths) if paths else "无"
+
+
 def format_markdown(infos: list[DocInfo]) -> str:
     rows = [
         "| 文件 | 角色 | 版本 | 日期 | 行数 | 待核 |",
@@ -146,12 +167,18 @@ def format_markdown(infos: list[DocInfo]) -> str:
             f"| `{d.path}` | {d.role}{note} | {version} | {date} | {d.lines} | {d.pending} |"
         )
     body = "\n".join(rows)
+    section_lines = ["", "## 章节索引"]
+    for d in infos:
+        if d.sections and not d.placeholder:
+            section_lines.append(f"- `{d.path}`：" + "；".join(d.sections))
+    section_text = "\n".join(section_lines) if len(section_lines) > 2 else ""
     return (
         body
+        + section_text
         + "\n\n先读：`1_plan/index.md` §2/§3/§5/§6/§10；采购看 `4_purchase/index.md`；"
         "回充看 `5_research/hardware/charge.md`。\n"
-        "只读：4 个 `prompt.md`。项目内不留 backup；需要比对时快照到 `%TEMP%`。\n"
-        "空占位：`0_docs/`、`5_research/hardware/index.md`、`5_research/software/index.md`。"
+        "只读：4 个 `prompt.md`。项目内不留 backup；需要比对时快照到 `系统临时目录`。\n"
+        f"空占位：{placeholder_summary()}。"
     )
 
 
@@ -172,23 +199,25 @@ def format_session(infos: list[DocInfo]) -> str:
 
     heads = [
         f"1_plan {v('1_plan/index.md')} {dt('1_plan/index.md')} 主方案",
+        f"index_v2.md {v('1_plan/index_v2.md')} {dt('1_plan/index_v2.md')} 开发计划",
         f"2_report {v('2_report/index.md')} {dt('2_report/index.md')} 周报",
         f"3_question {v('3_question/index.md')}",
         f"4_purchase {dt('4_purchase/index.md')}",
         f"charge.md {dt('5_research/hardware/charge.md')} 回充定案",
     ]
-    pending = " | ".join(
-        f"{(d.path.split('/')[0] if d.path.count('/') == 1 else d.path.split('/')[-1])} {d.pending}"
-        for d in infos
-        if d.pending and not d.placeholder
-    )
+    pending_counts = {}
+    for d in infos:
+        if d.pending and not d.placeholder:
+            label = "5_research" if d.path.startswith("5_research/") else d.path.split("/")[0]
+            pending_counts[label] = pending_counts.get(label, 0) + d.pending
+    pending = " | ".join(f"{label} {count}" for label, count in pending_counts.items())
     return "\n".join(
         [
             "[文档地图] " + " | ".join(heads),
             "[先读] `1_plan/index.md` §2/§3/§5/§6/§10；采购看 `4_purchase/index.md`；回充看 `5_research/hardware/charge.md`",
-            "[只读] 4 个 `prompt.md`；项目内不留 backup，快照到 `%TEMP%`",
+            "[只读] 4 个 `prompt.md`；项目内不留 backup，快照到 `系统临时目录`",
             "[待核] " + (pending or "无"),
-            "[占位] `0_docs/`、`5_research/hardware/index.md`、`5_research/software/index.md`",
+            "[占位] " + placeholder_summary(),
         ]
     )
 

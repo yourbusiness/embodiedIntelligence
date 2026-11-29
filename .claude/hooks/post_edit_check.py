@@ -18,13 +18,14 @@ if hasattr(sys.stdin, "reconfigure"):
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_docs  # noqa: E402
+import check_engine as check_docs  # noqa: E402
 
 
 def main() -> int:
     try:
         data = json.load(sys.stdin)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        print(f"Invalid hook JSON: {exc}", file=sys.stderr)
         return 0
 
     tool_input = data.get("tool_input") or {}

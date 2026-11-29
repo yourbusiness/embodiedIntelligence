@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse guard: protect immutable prompts and the document chain.
 
-Blocks:
-  - Any Edit/Write/MultiEdit to a prompt.md
-  - Write that would empty a protected document
-  - Destructive Bash commands targeting protected documents
-  - Recursive rm of the project root / current directory / wildcard
-
-Everything else is allowed. Emits hookSpecificOutput JSON and exits 0.
+This is a guard against common accidents, not a shell security boundary.
+All denials use hookSpecificOutput; malformed input is logged and left to the
+normal permission system.
 """
 
 from __future__ import annotations
@@ -39,7 +35,16 @@ DESTRUCTIVE_TOKENS = {
     "out-file",
     "clear-content",
 }
+GIT_DESTRUCTIVE = {"restore", "checkout", "reset", "clean"}
 WRAPPERS = {"sudo", "command", "env", "do", "then", "else"}
+PYTHON_WRITE_PATTERNS = [
+    re.compile(r"Path\(\s*['\"]([^'\"]+)['\"]\s*\)\.(?:write_text|write_bytes)\s*\("),
+    re.compile(r"\bopen\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"][^'\"]*[wa+][^'\"]*['\"]"),
+]
+BULK_LOOP_RE = re.compile(
+    r"\bfor\b.*\bdo\b.*\b(?:rm|mv|del|remove-item|move-item)\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def project_root() -> Path:
@@ -77,105 +82,221 @@ def protected_path(path: Path, root: Path) -> bool:
     return any(part in DOC_DIRS for part in parts) and path.suffix.lower() == ".md"
 
 
+def resolve_target(raw: str, cwd: Path) -> Path:
+    expanded = os.path.expandvars(os.path.expanduser(raw.strip()))
+    path = Path(expanded)
+    if not path.is_absolute():
+        path = cwd / path
+    return path.resolve()
+
+
+def protected_target(path: Path, root: Path) -> bool:
+    resolved = path.resolve()
+    root = root.resolve()
+    if resolved == root:
+        return True
+    for directory in DOC_DIRS:
+        base = (root / directory).resolve()
+        if resolved == base or base in resolved.parents:
+            return True
+    return protected_path(resolved, root)
+
+
 def segments(cmd: str) -> list[str]:
     return [s for s in re.split(r"(?:&&|\|\||[;|\n])", cmd) if s.strip()]
 
 
 def tokens(seg: str) -> list[str]:
     try:
-        return [t.lower() for t in shlex.split(seg, posix=True)]
+        return shlex.split(seg, posix=True)
     except ValueError:
-        return [t.lower() for t in seg.split()]
+        return seg.split()
+
+
+def command_head(toks: list[str]) -> int:
+    i = 0
+    while i < len(toks) - 1 and toks[i].lower() in WRAPPERS:
+        i += 1
+    return i
+
+
+def next_cwd(seg: str, cwd: Path) -> Path:
+    toks = tokens(seg)
+    if not toks:
+        return cwd
+    i = command_head(toks)
+    if toks[i].lower() != "cd":
+        return cwd
+    args = toks[i + 1 :]
+    if not args:
+        return Path.home()
+    if args[0] == "-":
+        return cwd
+    raw = next((token for token in args if token != "--" and not token.startswith("-")), "")
+    if not raw:
+        return cwd
+    try:
+        return resolve_target(raw, cwd)
+    except (OSError, ValueError):
+        return cwd
 
 
 def destructive_segment(seg: str) -> bool:
     toks = tokens(seg)
     if not toks:
         return False
-    i = 1 if toks[0] in WRAPPERS and len(toks) > 1 else 0
-    head = toks[i]
+    lowered = [t.lower() for t in toks]
+    i = command_head(toks)
+    head = lowered[i]
     if head in DESTRUCTIVE_TOKENS:
         return True
-    if head == "sed" and any(t == "-i" or t.startswith("-i") for t in toks[i + 1 :]):
+    if head == "git" and any(t in GIT_DESTRUCTIVE for t in lowered[i + 1 : i + 3]):
         return True
-    if head == "perl" and any(t.startswith("-p") and "i" in t for t in toks[i + 1 :]):
+    if head == "sed" and any(t == "-i" or t.startswith("-i") for t in lowered[i + 1 :]):
         return True
-    # Output redirection, only when shlex gives a standalone redirection token.
-    # This avoids false positives from quoted strings like echo "a > b".
-    for t in toks:
-        if t in {">", ">>"}:
-            return True
-        if re.match(r"^\d*>>?", t) and ">&" not in t:
-            return True
+    if head == "perl" and any(t.startswith("-p") and "i" in t for t in lowered[i + 1 :]):
+        return True
     return False
 
 
-BULK_LOOP_RE = re.compile(
-    r"\bfor\b.*\bdo\b.*\b(?:rm|mv|del|remove-item|move-item)\b",
-    re.IGNORECASE | re.DOTALL,
-)
+def repository_wide_git_destructive(seg: str) -> bool:
+    toks = tokens(seg)
+    if not toks:
+        return False
+    lowered = [t.lower() for t in toks]
+    i = command_head(toks)
+    if lowered[i] != "git":
+        return False
+    subcommands = lowered[i + 1 : i + 3]
+    reset_hard = "reset" in subcommands and "--hard" in lowered
+    clean = "clean" in subcommands and not {"-n", "--dry-run"}.intersection(lowered)
+    return reset_hard or clean
 
 
-def bash_targets_protected(cmd: str) -> bool:
-    lowered_all = cmd.lower()
-    if BULK_LOOP_RE.search(lowered_all):
-        if "*.md" in lowered_all or any(f"{d}/" in lowered_all for d in DOC_DIRS):
-            return True
-    for seg in segments(cmd):
-        if not destructive_segment(seg):
+def copy_destination(seg: str, cwd: Path) -> Path | None:
+    toks = tokens(seg)
+    if not toks or toks[command_head(toks)].lower() != "cp":
+        return None
+    operands = [token for token in toks[command_head(toks) + 1 :] if not token.startswith("-")]
+    if len(operands) < 2:
+        return None
+    try:
+        return resolve_target(operands[-1], cwd)
+    except (OSError, ValueError):
+        return None
+
+
+def redirection_targets(seg: str, cwd: Path) -> list[Path]:
+    targets = []
+    toks = tokens(seg)
+    for i, token in enumerate(toks):
+        match = re.match(r"^\d*(>>?)(.*)$", token)
+        if not match or match.group(2).startswith("&"):
             continue
-        lowered = seg.lower()
-        if "prompt.md" in lowered:
+        raw = match.group(2)
+        if not raw and i + 1 < len(toks):
+            raw = toks[i + 1]
+        if not raw:
+            continue
+        try:
+            targets.append(resolve_target(raw, cwd))
+        except (OSError, ValueError):
+            continue
+    return targets
+
+
+def token_targets(seg: str, cwd: Path) -> list[Path]:
+    targets = []
+    for token in tokens(seg):
+        token = re.sub(r"^\d*>>?", "", token).rstrip(";")
+        if not token or token.startswith("-") or token in {"=", ">", ">>"}:
+            continue
+        try:
+            targets.append(resolve_target(token, cwd))
+        except (OSError, ValueError):
+            continue
+    return targets
+
+
+def bash_targets_protected(cmd: str, root: Path, cwd: Path) -> bool:
+    if BULK_LOOP_RE.search(cmd):
+        if any(protected_target(path, root) for path in token_targets(cmd, cwd)):
             return True
-        for d in DOC_DIRS:
-            if f"{d}/" in lowered or f"{d}\\" in lowered:
+        if re.search(r"(?<![/\w])\*\.md\b", cmd.lower()):
+            return True
+
+    current_cwd = cwd
+    for seg in segments(cmd):
+        for pattern in PYTHON_WRITE_PATTERNS:
+            for match in pattern.finditer(seg):
+                if protected_path(resolve_target(match.group(1), current_cwd), root):
+                    return True
+
+        if repository_wide_git_destructive(seg) and is_under(current_cwd, root):
+            return True
+
+        destination = copy_destination(seg, current_cwd)
+        if destination is not None and protected_target(destination, root):
+            return True
+
+        if destructive_segment(seg):
+            if any(protected_target(path, root) for path in token_targets(seg, current_cwd)):
                 return True
-        if "*.md" in lowered:
+
+        if any(protected_target(path, root) for path in redirection_targets(seg, current_cwd)):
             return True
-        if "index.md" in lowered or "charge.md" in lowered:
-            return True
+
+        current_cwd = next_cwd(seg, current_cwd)
     return False
 
 
-def recursive_rm(cmd: str) -> bool:
+def recursive_rm(cmd: str, root: Path, cwd: Path) -> bool:
+    root = root.resolve()
+    current_cwd = cwd.resolve()
     for seg in segments(cmd):
         toks = tokens(seg)
-        if not toks:
-            continue
-        i = 1 if toks[0] in WRAPPERS and len(toks) > 1 else 0
-        if toks[i] != "rm":
-            continue
-        rest = toks[i + 1 :]
-        if not any(t.startswith("-") and "r" in t for t in rest):
-            continue
-        for t in rest:
-            if t.startswith("-"):
-                continue
-            if t in {".", "*", "/", "~"} or re.match(r"^[a-z]:[\\/]", t):
-                return True
+        if toks:
+            i = command_head(toks)
+            if toks[i].lower() == "rm":
+                rest = toks[i + 1 :]
+                if any(t.startswith("-") and "r" in t.lower() for t in rest):
+                    for token in rest:
+                        if token.startswith("-"):
+                            continue
+                        if any(char in token for char in "*?["):
+                            return True
+                        try:
+                            target = resolve_target(token, current_cwd)
+                        except (OSError, ValueError):
+                            continue
+                        if target in {Path("/"), Path.home(), root, current_cwd} or target in root.parents:
+                            return True
+            current_cwd = next_cwd(seg, current_cwd)
     return False
 
 
 def main() -> int:
     try:
         data = json.load(sys.stdin)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        print(f"Invalid hook JSON: {exc}", file=sys.stderr)
         return 0
 
     tool = data.get("tool_name", "")
     tool_input = data.get("tool_input") or {}
     root = project_root()
+    try:
+        cwd = Path(data.get("cwd") or root).resolve()
+    except OSError:
+        cwd = root
 
     if tool in {"Edit", "Write", "MultiEdit", "NotebookEdit"}:
         raw = tool_input.get("file_path") or tool_input.get("notebook_path")
         if not raw:
             return 0
-        path = Path(raw)
+        path = resolve_target(str(raw), cwd)
         if path.name == "prompt.md" and is_under(path, root):
-            emit_deny(
-                "prompt.md 是原始需求，按项目规范不可修改。"
-                "如确需修改，请先明确解除该保护（修改 .claude/hooks/guard_write.py）。"
-            )
+            emit_deny("prompt.md 是原始需求，按项目规范不可修改；不要通过调整 Hook 绕过。")
             return 0
         if tool == "Write" and protected_path(path, root):
             content = tool_input.get("content", "")
@@ -186,13 +307,13 @@ def main() -> int:
 
     if tool == "Bash":
         cmd = str(tool_input.get("command", ""))
-        if bash_targets_protected(cmd):
+        if bash_targets_protected(cmd, root, cwd):
             emit_deny(
                 "检测到可能删除/移动/覆盖项目文档的命令。"
                 "项目内文档受保护；如确需操作，请先说明并改用受控流程。"
             )
             return 0
-        if recursive_rm(cmd):
+        if recursive_rm(cmd, root, cwd):
             emit_deny("检测到递归删除当前目录/项目根/通配符的命令，已拦截。")
             return 0
 

@@ -3,8 +3,8 @@
     "allow": [
       "WebSearch",
       "WebFetch",
-      "mcp__playwright",
-      "Bash(python .claude/hooks/*)"
+      "mcp__plugin_playwright_playwright__*",
+      "Bash(python3 .claude/hooks/*)"
     ],
     "deny": [
       "Edit(**/prompt.md)"
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python",
+            "command": "python3",
             "args": [
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/doc_map.py",
               "--hook",
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python",
+            "command": "python3",
             "args": [
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/readonly_reminder.py"
             ],
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python",
+            "command": "python3",
             "args": [
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/guard_write.py"
             ],
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python",
+            "command": "python3",
             "args": [
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/post_edit_check.py"
             ],

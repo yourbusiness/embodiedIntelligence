@@ -22,4 +22,4 @@ paths:
 - 单一来源要标注；转载不是独立佐证。
 - 写入本目录前先给用户看结论；改其他四份文档必须另走 `/doc-edit`。
 - 新调研文档建议放 `5_research/<topic>/index.md`；`hardware/charge.md` 是既有特例，保留。
-- 引用主方案时写 `1_plan/index.md §X`，不要写 `plan §X` 之外的旧文件名。
+- 引用主方案时写 `1_plan/index.md §X`；不要写 `plan §X` 等旧式章节引用，也不要使用 `plan.md` 等旧文件名。

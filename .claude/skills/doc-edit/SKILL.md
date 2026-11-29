@@ -32,7 +32,7 @@ argument-hint: "<目标文件> <修改意图>"
 项目内**不建** backup。用 Python 取系统临时目录，例如：
 
 ```bash
-python -c "import os,tempfile,datetime; p=os.path.join(tempfile.gettempdir(),'embodied_snapshot_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S')); os.makedirs(p); print(p)"
+python3 -c "import os,tempfile,datetime; p=os.path.join(tempfile.gettempdir(),'embodied_snapshot_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S')); os.makedirs(p); print(p)"
 ```
 
 把将要改的文件按相对路径复制进去，并记录快照路径。
@@ -52,7 +52,7 @@ python -c "import os,tempfile,datetime; p=os.path.join(tempfile.gettempdir(),'em
 
 | 改动 | 检查 |
 |---|---|
-| 主方案结论/数字 | `2_report`、`3_question`、`4_purchase`、`5_research` |
+| 主方案结论/数字 | `2_report`、`3_question`、`4_purchase`、`5_research`；`1_plan/index_v2.md` 依据行与 §8 |
 | 采购数字/SKU | `2_report` §11/§12、`4_purchase` 总览与批次表 |
 | 回充/雷达 | 五份文档 + `charge.md` |
 | 团队/范围（5 人） | `2_report` §01/§04/§10、`1_plan` §1/§7/§8/§9/§10-18 |
@@ -60,7 +60,7 @@ python -c "import os,tempfile,datetime; p=os.path.join(tempfile.gettempdir(),'em
 ## 6. 改后验证
 
 ```bash
-python .claude/hooks/check_docs.py --json --quick
+python3 .claude/hooks/check_docs.py --json --quick
 ```
 
 再按需跑 `/doc-audit`。只修本次引入的问题；历史问题列出来，不顺手改。
