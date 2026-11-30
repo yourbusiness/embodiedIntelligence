@@ -9,10 +9,10 @@
 | 路径 | 角色 | 当前版本/日期 |
 |---|---|---|
 | `1_plan/index.md` | 主方案，唯一权威源 | v1.17 / 2026-11-29 |
-| `1_plan/index_v2.md` | 开发计划（执行用），不替代主方案；口径冲突以主方案为准，差异记在其 §8 | v2.5 / 2026-11-29 |
+| `1_plan/index_v2.md` | 开发计划（执行用），不替代主方案；口径冲突以主方案为准，差异记在其 §8 | v2.8 / 2026-11-29 |
 | `2_report/index.md` | 内部技术周报（PPT 底稿），5 人口径 | v2.16 / 2026-11-29 |
 | `3_question/index.md` | 八问详细解答，引用主方案 | 依据 1_plan v1.17 |
-| `4_purchase/index.md` | 采购清单 | 2026-11-27 |
+| `4_purchase/index.md` | 采购清单 | 2026-11-29 |
 | `5_research/hardware/charge.md` | 回充专项调研与定案依据 | 2026-11-26 |
 | `5_research/hardware/production.md` | 现场机（量产机）采购：形态选择（成套 vs 裸机+改造件）与下单时点定案依据 | 2026-11-27 |
 | `5_research/hardware/computing_platform.md` | 算力平台选型（外挂 x86 vs Orin）推导与定案 | 2026-11-27（原 2026-11-26） |
