@@ -18,7 +18,7 @@ class GuardWriteTests(unittest.TestCase):
         self.outside_tmp = tempfile.TemporaryDirectory()
         self.project = Path(self.project_tmp.name).resolve()
         self.outside = Path(self.outside_tmp.name).resolve()
-        (self.project / "1_plan").mkdir()
+        (self.project / "plan").mkdir()
 
     def tearDown(self):
         self.project_tmp.cleanup()
@@ -46,7 +46,7 @@ class GuardWriteTests(unittest.TestCase):
         return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
 
     def test_direct_prompt_edit_is_denied(self):
-        path = self.project / "1_plan/prompt.md"
+        path = self.project / "plan/prompt.md"
         result = self.run_guard("Edit", {"file_path": str(path)})
         payload = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(payload["permissionDecision"], "deny")
@@ -58,21 +58,21 @@ class GuardWriteTests(unittest.TestCase):
                 self.assertEqual(self.decision("Bash", {"command": command}), "deny")
 
     def test_document_directory_removal_is_denied(self):
-        self.assertEqual(self.decision("Bash", {"command": "rm -rf 1_plan"}), "deny")
+        self.assertEqual(self.decision("Bash", {"command": "rm -rf plan"}), "deny")
 
     def test_git_restore_of_document_is_denied(self):
         self.assertEqual(
-            self.decision("Bash", {"command": "git restore 1_plan/index.md"}),
+            self.decision("Bash", {"command": "git restore plan/index.md"}),
             "deny",
         )
 
     def test_explicit_python_document_overwrite_is_denied(self):
-        command = "python3 -c \"from pathlib import Path; Path('1_plan/index.md').write_text('')\""
+        command = "python3 -c \"from pathlib import Path; Path('plan/index.md').write_text('')\""
         self.assertEqual(self.decision("Bash", {"command": command}), "deny")
 
     def test_redirection_to_project_document_is_denied(self):
         self.assertEqual(
-            self.decision("Bash", {"command": "printf x > 1_plan/index.md"}),
+            self.decision("Bash", {"command": "printf x > plan/index.md"}),
             "deny",
         )
 
@@ -96,27 +96,34 @@ class GuardWriteTests(unittest.TestCase):
                 self.assertEqual(self.decision("Bash", {"command": command}), "allow")
 
     def test_copy_only_denies_writes_to_protected_documents(self):
-        overwrite = f"cp {self.outside}/source.md 1_plan/index.md"
+        overwrite = f"cp {self.outside}/source.md plan/index.md"
         self.assertEqual(self.decision("Bash", {"command": overwrite}), "deny")
-        snapshot = f"cp 1_plan/index.md {self.outside}/snapshot.md"
+        snapshot = f"cp plan/index.md {self.outside}/snapshot.md"
         self.assertEqual(self.decision("Bash", {"command": snapshot}), "allow")
 
     def test_cd_changes_path_resolution_for_writes(self):
-        for command in ("cd 1_plan && rm index.md", "cd 1_plan && printf x > index.md"):
+        for command in ("cd plan && rm index.md", "cd plan && printf x > index.md"):
             with self.subTest(command=command):
                 self.assertEqual(self.decision("Bash", {"command": command}), "deny")
-        external = f"cd {self.outside} && rm 1_plan/index.md"
+        external = f"cd {self.outside} && rm plan/index.md"
         self.assertEqual(self.decision("Bash", {"command": external}), "allow")
 
     def test_readonly_redirection_ignores_input_document_paths(self):
         commands = (
-            f"git diff -- 1_plan/index.md > {self.outside}/diff.patch",
-            "python3 .claude/hooks/check_docs.py --json --scope 1_plan "
+            f"git diff -- plan/index.md > {self.outside}/diff.patch",
+            "python3 .claude/hooks/check_docs.py --json --scope plan "
             f"> {self.outside}/audit.json",
         )
         for command in commands:
             with self.subTest(command=command):
                 self.assertEqual(self.decision("Bash", {"command": command}), "allow")
+
+    def test_generic_folder_names_outside_document_roots_are_not_protected(self):
+        target = self.project / ".claude/skills/research/SKILL.md"
+        target.parent.mkdir(parents=True)
+        target.write_text("x", encoding="utf-8")
+        self.assertEqual(self.decision("Bash", {"command": "rm .claude/skills/research/SKILL.md"}), "allow")
+        self.assertEqual(self.decision("Edit", {"file_path": str(target)}), "allow")
 
     def test_malformed_json_is_logged(self):
         result = subprocess.run(

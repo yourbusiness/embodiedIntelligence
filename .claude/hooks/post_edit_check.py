@@ -49,9 +49,7 @@ def main() -> int:
     findings += check_docs.check_local_refs(root, [path], None)
     findings += check_docs.check_version_drift(root, [path], None)
     findings += check_docs.check_terminology(root, [path], None)
-    if rel == "2_report/index.md":
-        findings += check_docs.check_report_style(root)
-    if rel == "4_purchase/index.md":
+    if rel == "purchase/index.md":
         findings += check_docs.check_purchase_style(root)
 
     findings = check_docs.dedupe(findings)

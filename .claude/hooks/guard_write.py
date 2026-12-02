@@ -20,7 +20,7 @@ if hasattr(sys.stdout, "reconfigure"):
 if hasattr(sys.stdin, "reconfigure"):
     sys.stdin.reconfigure(encoding="utf-8")
 
-DOC_DIRS = ("1_plan", "2_report", "3_question", "4_purchase", "5_research")
+DOC_DIRS = ("plan", "purchase", "research")
 
 DESTRUCTIVE_TOKENS = {
     "rm",
@@ -78,8 +78,13 @@ def protected_path(path: Path, root: Path) -> bool:
         return False
     if path.name == "prompt.md":
         return True
-    parts = path.resolve().parts
-    return any(part in DOC_DIRS for part in parts) and path.suffix.lower() == ".md"
+    # Only the project's top-level document folders count; the folder names are
+    # generic words now (e.g. .claude/skills/research/ must not be protected).
+    try:
+        parts = path.resolve().relative_to(root.resolve()).parts
+    except (ValueError, OSError):
+        return False
+    return bool(parts) and parts[0] in DOC_DIRS and path.suffix.lower() == ".md"
 
 
 def resolve_target(raw: str, cwd: Path) -> Path:

@@ -3,7 +3,7 @@
 
 Examples:
   python3 check_docs.py --json --quick
-  python3 check_docs.py --json --stale --scope 1_plan
+  python3 check_docs.py --json --stale --scope plan
   python3 check_docs.py --json --quick --changed
 """
 
@@ -29,7 +29,6 @@ from check_engine import (  # noqa: E402
     check_local_refs,
     check_prompt_protection,
     check_purchase_style,
-    check_report_style,
     check_stale_todos,
     check_team_size,
     check_terminology,
@@ -93,7 +92,6 @@ def collect(
     findings += check_team_size(root)
     if not quick:
         findings += check_terminology(root, docs, scope)
-        findings += check_report_style(root)
         findings += check_purchase_style(root)
     findings += check_empty_placeholders(root)
     if stale:

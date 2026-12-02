@@ -1,6 +1,6 @@
 # 检测模型企业许可：采购必要性分析
 
-> **用途**：记录"检测模型企业许可"何时需要买、如何规避，供 `4_purchase/index.md` §4.2、`1_plan/index.md` §3 引用。
+> **用途**：记录"检测模型企业许可"何时需要买、如何规避，供 `purchase/index.md` §4.2、`plan/index.md` §3 引用。
 > **价格口径**：Ultralytics 企业许可为询价制，无公开实价。
 > **日期**：2026-11-26。
 
@@ -32,7 +32,7 @@ Ultralytics 的 YOLOv8/v11 系列采用 **AGPL-3.0**：只要把衍生作品通�
 | 模型 | 许可 | 备注 |
 |---|---|---|
 | YOLOX | Apache-2.0 | 成熟、社区多，作为默认替代 |
-| D-FINE | Apache-2.0 | 精度较好，`1_plan` §3 列入候选 |
+| D-FINE | Apache-2.0 | 精度较好，`plan` §3 列入候选 |
 | RT-DETRv2 | Apache-2.0 | 端到端检测，推理成本较高 |
 | RF-DETR | Apache-2.0（仅 N–L 尺寸） | 尺寸范围有限制，采用前核对 LICENSE |
 
@@ -48,9 +48,9 @@ Ultralytics 的 YOLOv8/v11 系列采用 **AGPL-3.0**：只要把衍生作品通�
 
 | 事实 | 等级 | 来源 | 日期 | 原文摘录或转述 | 置信度 |
 |---|---|---|---|---|---|
-| Ultralytics YOLO 系为 AGPL-3.0，闭源商用需企业许可 | 【官方】 | Ultralytics LICENSE 与官网（`1_plan/index.md` §3 引用） | 2026-11-24 | "AGPL-3.0" | 高 |
-| YOLOX / D-FINE / RT-DETRv2 为 Apache-2.0 | 【官方】 | 各仓库 LICENSE（`1_plan` §3） | 2026-11-24 | 仓库许可文件 | 高 |
-| RF-DETR 仅 N–L 尺寸为 Apache-2.0 | 【官方】 | 仓库 LICENSE（`1_plan` §3） | 2026-11-24 | 许可说明 | 中—高 |
+| Ultralytics YOLO 系为 AGPL-3.0，闭源商用需企业许可 | 【官方】 | Ultralytics LICENSE 与官网（`plan/index.md` §3 引用） | 2026-11-24 | "AGPL-3.0" | 高 |
+| YOLOX / D-FINE / RT-DETRv2 为 Apache-2.0 | 【官方】 | 各仓库 LICENSE（`plan` §3） | 2026-11-24 | 仓库许可文件 | 高 |
+| RF-DETR 仅 N–L 尺寸为 Apache-2.0 | 【官方】 | 仓库 LICENSE（`plan` §3） | 2026-11-24 | 许可说明 | 中—高 |
 | 企业许可价格 | 【询价】 | Ultralytics 官方 | — | 未公开，**待询价** | 低 |
 
 ## 7. 冲突与未确认
@@ -79,6 +79,6 @@ Ultralytics 的 YOLOv8/v11 系列采用 **AGPL-3.0**：只要把衍生作品通�
 
 ## 10. 来源
 
-- `1_plan/index.md` §3（检测模型许可二选一）、§6.2 P2。
-- `4_purchase/index.md` §4.2。
+- `plan/index.md` §3（检测模型许可二选一）、§6.2 P2。
+- `purchase/index.md` §4.2。
 - Ultralytics 官方 LICENSE 与许可页（以官网为准）。

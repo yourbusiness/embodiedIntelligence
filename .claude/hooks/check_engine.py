@@ -13,13 +13,12 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-DOC_DIRS = ["1_plan", "2_report", "3_question", "4_purchase", "5_research"]
+DOC_DIRS = ["plan", "purchase", "research"]
 SKIP_CONTENT = {"prompt.md"}
 PENDING_RE = re.compile(r"待核|待验证|待询价|待确认|待实测|待补")
-REF_RE = re.compile(r"`((?:0_docs|1_plan|2_report|3_question|4_purchase|5_research)/[^`\n]+)`")
+REF_RE = re.compile(r"`((?:docs|plan|purchase|research)/[^`\n]+)`")
 PLAN_VERSION_RE = re.compile(r"\*\*版本\*\*\s*[：:]\s*(v\d+\.\d+)")
-BASIS_VERSION_RE = re.compile(r"1_plan/index\.md`?\s*(v\d+\.\d+)")
-REPORT_VERSION_RE = re.compile(r"\*\*版本\*\*\s*[：:]\s*(v\d+\.\d+)")
+BASIS_VERSION_RE = re.compile(r"(?<![\w/])plan/index\.md`?\s*(v\d+\.\d+)")
 OLD_NAMES = ["plan.md", "report.md", "answer.md", "purchase.md", "question.md", "programme.md"]
 OLD_SECTION_REF_RE = re.compile(r"(?<![\w/])(?:plan|report|answer|purchase|question)\s*§")
 REQUIRED_HOOKS = {
@@ -28,15 +27,6 @@ REQUIRED_HOOKS = {
     "PreToolUse": ("guard_write.py", "Edit|Write|MultiEdit|Bash"),
     "PostToolUse": ("post_edit_check.py", "Edit|Write|MultiEdit"),
 }
-REPORT_BANNED = [
-    "一句话",
-    "为什么这条路最适合",
-    "不靠运气",
-    "本质上",
-    "值得注意",
-    "真正的",
-]
-REPORT_BANNED_REGEX = [re.compile(r"不是.{0,16}而是")]
 
 
 @dataclass
@@ -94,18 +84,10 @@ def clip(s: str, n: int = 110) -> str:
 
 
 def plan_version(root: Path) -> str:
-    p = root / "1_plan/index.md"
+    p = root / "plan/index.md"
     if not p.exists():
         return ""
     m = PLAN_VERSION_RE.search(p.read_text(encoding="utf-8", errors="replace"))
-    return m.group(1) if m else ""
-
-
-def report_version(root: Path) -> str:
-    p = root / "2_report/index.md"
-    if not p.exists():
-        return ""
-    m = REPORT_VERSION_RE.search(p.read_text(encoding="utf-8", errors="replace"))
     return m.group(1) if m else ""
 
 
@@ -135,7 +117,6 @@ def check_local_refs(root: Path, docs: list[Path], scope: str | None) -> list[Fi
 def check_version_drift(root: Path, docs: list[Path], scope: str | None) -> list[Finding]:
     findings: list[Finding] = []
     pv = plan_version(root)
-    rv = report_version(root)
     if not pv:
         return findings
     for p in docs:
@@ -144,7 +125,7 @@ def check_version_drift(root: Path, docs: list[Path], scope: str | None) -> list
         rp = rel(root, p)
         if scope and not (rp == scope or rp.startswith(scope.rstrip("/") + "/")):
             continue
-        if rp == "1_plan/index.md":
+        if rp == "plan/index.md":
             continue
         for lineno, line in enumerate(read_lines(p), 1):
             trusted = lineno <= 12 or "依据" in line
@@ -155,18 +136,9 @@ def check_version_drift(root: Path, docs: list[Path], scope: str | None) -> list
                 findings.append(
                     Finding(
                         "P1", "version-drift", rp, lineno,
-                        f"引用 1_plan 版本 {m.group(1)}，当前为 {pv}", clip(line),
+                        f"引用 plan 版本 {m.group(1)}，当前为 {pv}", clip(line),
                     )
                 )
-            if rp == "2_report/index.md" and rv:
-                m2 = re.search(r"2_report/index\.md`?\s*(v\d+\.\d+)", line)
-                if m2 and m2.group(1) != rv:
-                    findings.append(
-                        Finding(
-                            "P1", "version-drift", rp, lineno,
-                            f"引用 2_report 版本 {m2.group(1)}，当前为 {rv}", clip(line),
-                        )
-                    )
     return findings
 
 
@@ -202,10 +174,10 @@ def check_terminology(root: Path, docs: list[Path], scope: str | None) -> list[F
 
 def check_empty_placeholders(root: Path) -> list[Finding]:
     findings: list[Finding] = []
-    zero = root / "0_docs"
+    zero = root / "docs"
     if zero.exists() and not any(zero.iterdir()):
-        findings.append(Finding("P3", "placeholder", "0_docs/", 0, "空目录，背景文档已丢失；引用背景看 1_plan/prompt.md"))
-    for relp in ["5_research/hardware/index.md", "5_research/software/index.md"]:
+        findings.append(Finding("P3", "placeholder", "docs/", 0, "空目录，背景文档已丢失；引用背景看 plan/prompt.md"))
+    for relp in ["research/hardware/index.md", "research/software/index.md"]:
         p = root / relp
         if p.exists() and p.stat().st_size == 0:
             findings.append(Finding("P3", "placeholder", relp, 0, "预留占位，不是正文"))
@@ -229,30 +201,8 @@ def check_stale_todos(root: Path, docs: list[Path], scope: str | None) -> list[F
     return findings
 
 
-def check_report_style(root: Path) -> list[Finding]:
-    p = root / "2_report/index.md"
-    if not p.exists():
-        return []
-    findings: list[Finding] = []
-    for lineno, line in enumerate(read_lines(p), 1):
-        for phrase in REPORT_BANNED:
-            if phrase in line:
-                findings.append(
-                    Finding("P2", "report-tone", "2_report/index.md", lineno, f"周报禁用表述：{phrase}", clip(line))
-                )
-                break
-        else:
-            for pat in REPORT_BANNED_REGEX:
-                if pat.search(line):
-                    findings.append(
-                        Finding("P2", "report-tone", "2_report/index.md", lineno, "周报避免“不是…而是…”式说服性解释", clip(line))
-                    )
-                    break
-    return findings
-
-
 def check_purchase_style(root: Path) -> list[Finding]:
-    p = root / "4_purchase/index.md"
+    p = root / "purchase/index.md"
     if not p.exists():
         return []
     text = p.read_text(encoding="utf-8", errors="replace")
@@ -260,9 +210,9 @@ def check_purchase_style(root: Path) -> list[Finding]:
     a = text.find("方案 A")
     b = text.find("方案 B")
     if a != -1 and b != -1 and b < a:
-        findings.append(Finding("P2", "purchase-order", "4_purchase/index.md", 0, "推荐方案 A 应排在方案 B 之前"))
+        findings.append(Finding("P2", "purchase-order", "purchase/index.md", 0, "推荐方案 A 应排在方案 B 之前"))
     if "外挂 x86" not in text:
-        findings.append(Finding("P2", "purchase-term", "4_purchase/index.md", 0, "未出现统一术语“外挂 x86”"))
+        findings.append(Finding("P2", "purchase-term", "purchase/index.md", 0, "未出现统一术语“外挂 x86”"))
     return findings
 
 
@@ -287,10 +237,8 @@ NEGATED_TEAM = re.compile(
 def check_team_size(root: Path) -> list[Finding]:
     findings: list[Finding] = []
     for relp, severity in [
-        ("1_plan/index.md", "P1"),
-        ("3_question/index.md", "P2"),
-        ("2_report/index.md", "P2"),
-        ("4_purchase/index.md", "P2"),
+        ("plan/index.md", "P1"),
+        ("purchase/index.md", "P2"),
     ]:
         p = root / relp
         if not p.exists():
@@ -332,7 +280,7 @@ def check_team_size(root: Path) -> list[Finding]:
 
 def check_prompt_protection(root: Path) -> list[Finding]:
     findings: list[Finding] = []
-    for d in ["1_plan", "2_report", "3_question", "4_purchase"]:
+    for d in ["plan", "purchase"]:
         p = root / d / "prompt.md"
         if not p.exists():
             findings.append(Finding("P2", "prompt-missing", f"{d}/prompt.md", 0, "原始需求文件缺失"))
@@ -424,16 +372,13 @@ def config_files(root: Path) -> list[Path]:
 def check_config_versions(root: Path) -> list[Finding]:
     findings: list[Finding] = []
     pv = plan_version(root)
-    rv = report_version(root)
     for p in config_files(root):
         rp = rel(root, p)
         for lineno, line in enumerate(read_lines(p), 1):
             patterns = [
-                (re.compile(r"当前主方案\s*(v\d+\.\d+)"), pv, "1_plan"),
-                (re.compile(r"当前版本\s*(v\d+\.\d+)"), pv, "1_plan"),
-                (re.compile(r"汇报\s*(v\d+\.\d+)"), rv, "2_report"),
-                (re.compile(r"`1_plan(?:/index\.md)?`\s*(v\d+\.\d+)"), pv, "1_plan"),
-                (re.compile(r"`2_report(?:/index\.md)?`\s*(v\d+\.\d+)"), rv, "2_report"),
+                (re.compile(r"当前主方案\s*(v\d+\.\d+)"), pv, "plan"),
+                (re.compile(r"当前版本\s*(v\d+\.\d+)"), pv, "plan"),
+                (re.compile(r"`plan(?:/index\.md)?`\s*(v\d+\.\d+)"), pv, "plan"),
             ]
             for pat, current, label in patterns:
                 m = pat.search(line)
@@ -444,22 +389,13 @@ def check_config_versions(root: Path) -> list[Finding]:
                             f"{label} 配置版本 {m.group(1)}，当前为 {current}", clip(line),
                         )
                     )
-            if "`1_plan/index.md`" in line and pv:
+            if "`plan/index.md`" in line and pv:
                 m = re.search(r"\|\s*(v\d+\.\d+)\s*/", line)
                 if m and m.group(1) != pv:
                     findings.append(
                         Finding(
                             "P2", "config-version-drift", rp, lineno,
-                            f"1_plan 配置版本 {m.group(1)}，当前为 {pv}", clip(line),
-                        )
-                    )
-            if "`2_report/index.md`" in line and rv:
-                m = re.search(r"\|\s*(v\d+\.\d+)\s*/", line)
-                if m and m.group(1) != rv:
-                    findings.append(
-                        Finding(
-                            "P2", "config-version-drift", rp, lineno,
-                            f"2_report 配置版本 {m.group(1)}，当前为 {rv}", clip(line),
+                            f"plan 配置版本 {m.group(1)}，当前为 {pv}", clip(line),
                         )
                     )
     return findings

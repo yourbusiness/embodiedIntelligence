@@ -44,7 +44,7 @@ class ReadonlyReminderTests(unittest.TestCase):
         for prompt in (
             "梳理一下，不要改任何文件",
             "检查各文档版本是否同步",
-            "看看 1_plan 最新更新了什么",
+            "看看 plan 最新更新了什么",
             "分析一下哪些段落待修复",
             "检查有没有被删除的章节",
             "仔细检查项目中的claude code配置，看看有没有什么问题，注意细节，注意验证",
@@ -56,9 +56,9 @@ class ReadonlyReminderTests(unittest.TestCase):
 
     def test_real_modify_intent_beside_nominal_phrase_is_still_mixed(self):
         for prompt in (
-            "检查各文档版本是否同步，然后更新 2_report",
+            "检查各文档版本是否同步，然后更新 purchase",
             "梳理一下，不要改 A，但把 B 改成 C",
-            "看看 1_plan 最新更新了什么，顺便修复第 3 节",
+            "看看 plan 最新更新了什么，顺便修复第 3 节",
         ):
             with self.subTest(prompt=prompt):
                 self.assertIn("混合表述", self.run_prompt(prompt))
@@ -68,7 +68,7 @@ class DocMapTests(unittest.TestCase):
     def test_inline_purchase_date_is_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            path = root / "4_purchase/index.md"
+            path = root / "purchase/index.md"
             path.parent.mkdir()
             path.write_text("# 采购\n> 验证机；日期 2026-11-27。\n", encoding="utf-8")
             with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(root)}):
@@ -78,7 +78,7 @@ class DocMapTests(unittest.TestCase):
     def test_markdown_output_includes_collected_sections(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            path = root / "1_plan/index.md"
+            path = root / "plan/index.md"
             path.parent.mkdir()
             path.write_text(
                 "# 方案\n> **版本**：v1.0\n> **日期**：2026-11-28\n## 2. 总体判断\n",
@@ -94,9 +94,9 @@ class DocMapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             documents = {
-                "5_research/hardware/charge.md": "待核\n",
-                "5_research/hardware/production.md": "待询价；待确认\n",
-                "5_research/software/navigation.md": "待验证\n",
+                "research/hardware/charge.md": "待核\n",
+                "research/hardware/production.md": "待询价；待确认\n",
+                "research/software/navigation.md": "待验证\n",
             }
             for rel, text in documents.items():
                 path = root / rel
@@ -107,7 +107,7 @@ class DocMapTests(unittest.TestCase):
                 output = doc_map.format_session(infos)
             paths = {info.path for info in infos}
             self.assertTrue(set(documents).issubset(paths), paths)
-            self.assertIn("[待核] 5_research 4", output)
+            self.assertIn("[待核] research 4", output)
             self.assertNotIn("charge.md 1", output)
 
     def test_missing_zero_docs_is_not_listed_as_placeholder(self):
@@ -117,39 +117,39 @@ class DocMapTests(unittest.TestCase):
                 infos = doc_map.build_map()
                 markdown = doc_map.format_markdown(infos)
                 session = doc_map.format_session(infos)
-            self.assertNotIn("`0_docs/`", markdown)
-            self.assertNotIn("`0_docs/`", session)
-            (root / "0_docs").mkdir()
+            self.assertNotIn("`docs/`", markdown)
+            self.assertNotIn("`docs/`", session)
+            (root / "docs").mkdir()
             with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(root)}):
                 session = doc_map.format_session(doc_map.build_map())
-            self.assertIn("`0_docs/`", session)
+            self.assertIn("`docs/`", session)
 
     def test_development_plan_is_listed_in_map_and_session_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            path = root / "1_plan/index_v2.md"
+            path = root / "plan/index_v2.md"
             path.parent.mkdir(parents=True)
             path.write_text(
-                "# 开发计划\n> - **版本**：v2.5（2026-11-29）\n> - **依据**：`1_plan/index.md` v1.17。\n## 1. 总览\n",
+                "# 开发计划\n> - **版本**：v2.5（2026-11-29）\n> - **依据**：`plan/index.md` v1.17。\n## 1. 总览\n",
                 encoding="utf-8",
             )
             with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(root)}):
                 infos = doc_map.build_map()
                 session = doc_map.format_session(infos)
                 markdown = doc_map.format_markdown(infos)
-            self.assertIn("1_plan/index_v2.md", {info.path for info in infos})
+            self.assertIn("plan/index_v2.md", {info.path for info in infos})
             self.assertIn("index_v2.md v2.5 2026-11-29", session)
-            self.assertIn("`1_plan/index_v2.md`", markdown)
+            self.assertIn("`plan/index_v2.md`", markdown)
             self.assertIn("1. 总览", markdown)
 
     def test_build_map_lists_each_path_once_and_keeps_placeholder_role(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             for rel, empty in (
-                ("1_plan/index.md", False),
-                ("5_research/hardware/charge.md", False),
-                ("5_research/hardware/index.md", True),
-                ("5_research/software/index.md", True),
+                ("plan/index.md", False),
+                ("research/hardware/charge.md", False),
+                ("research/hardware/index.md", True),
+                ("research/software/index.md", True),
             ):
                 path = root / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -163,9 +163,9 @@ class DocMapTests(unittest.TestCase):
             paths = [info.path for info in infos]
             self.assertEqual(len(paths), len(set(paths)), paths)
             roles = {info.path: info.role for info in infos}
-            self.assertEqual(roles["5_research/hardware/index.md"], "预留占位")
-            self.assertEqual(roles["5_research/software/index.md"], "预留占位")
-            placeholder_rows = [line for line in markdown.splitlines() if line.startswith("| `5_research/") and "index.md" in line]
+            self.assertEqual(roles["research/hardware/index.md"], "预留占位")
+            self.assertEqual(roles["research/software/index.md"], "预留占位")
+            placeholder_rows = [line for line in markdown.splitlines() if line.startswith("| `research/") and "index.md" in line]
             self.assertEqual(len(placeholder_rows), 2, placeholder_rows)
             self.assertTrue(all("专项调研" not in row for row in placeholder_rows), placeholder_rows)
 
@@ -176,38 +176,38 @@ class AuditTests(unittest.TestCase):
             root = Path(tmp).resolve()
             (root / ".claude").mkdir()
             (root / ".claude/settings.json").write_text("{}", encoding="utf-8")
-            (root / "4_purchase").mkdir()
-            (root / "4_purchase/index.md").write_text("# 采购\n", encoding="utf-8")
-            for rel in ("5_research/hardware/index.md", "5_research/software/index.md"):
+            (root / "purchase").mkdir()
+            (root / "purchase/index.md").write_text("# 采购\n", encoding="utf-8")
+            for rel in ("research/hardware/index.md", "research/software/index.md"):
                 path = root / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-            findings = check_docs.collect(root, quick=True, scope="4_purchase")
+            findings = check_docs.collect(root, quick=True, scope="purchase")
             self.assertTrue(
-                all(f.path == "4_purchase" or f.path.startswith("4_purchase/") for f in findings),
+                all(f.path == "purchase" or f.path.startswith("purchase/") for f in findings),
                 [(f.code, f.path) for f in findings],
             )
 
     def test_changed_documents_uses_real_git_diff(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            (root / "1_plan").mkdir()
-            path = root / "1_plan/index.md"
+            (root / "plan").mkdir()
+            path = root / "plan/index.md"
             path.write_text("old\n", encoding="utf-8")
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             subprocess.run(["git", "-C", str(root), "config", "user.email", "tests@example.invalid"], check=True)
             subprocess.run(["git", "-C", str(root), "config", "user.name", "Config Tests"], check=True)
-            subprocess.run(["git", "-C", str(root), "add", "1_plan/index.md"], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "plan/index.md"], check=True)
             subprocess.run(["git", "-C", str(root), "commit", "-q", "-m", "fixture"], check=True)
             path.write_text("new\n", encoding="utf-8")
             self.assertTrue(hasattr(check_docs, "changed_documents"), "changed_documents is missing")
-            self.assertEqual(check_docs.changed_documents(root), ["1_plan/index.md"])
+            self.assertEqual(check_docs.changed_documents(root), ["plan/index.md"])
 
     def test_config_version_check_covers_skills_and_agents(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            (root / "1_plan").mkdir()
-            (root / "1_plan/index.md").write_text("> **版本**：v1.17\n", encoding="utf-8")
+            (root / "plan").mkdir()
+            (root / "plan/index.md").write_text("> **版本**：v1.17\n", encoding="utf-8")
             paths = [
                 root / ".claude/skills/doc-audit/SKILL.md",
                 root / ".claude/agents/doc-auditor.md",
@@ -270,7 +270,7 @@ class AuditTests(unittest.TestCase):
     def test_changed_mode_keeps_global_config_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            for directory in (".claude/rules", ".claude/skills", ".claude/agents", ".claude/hooks", "1_plan"):
+            for directory in (".claude/rules", ".claude/skills", ".claude/agents", ".claude/hooks", "plan"):
                 (root / directory).mkdir(parents=True)
             settings = {
                 "hooks": {
@@ -284,7 +284,7 @@ class AuditTests(unittest.TestCase):
                 },
             }
             (root / ".claude/settings.json").write_text(json.dumps(settings), encoding="utf-8")
-            path = root / "1_plan/index.md"
+            path = root / "plan/index.md"
             path.write_text("old\n", encoding="utf-8")
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             subprocess.run(["git", "-C", str(root), "config", "user.email", "tests@example.invalid"], check=True)
@@ -300,9 +300,9 @@ class AuditTests(unittest.TestCase):
     def test_legacy_section_reference_is_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            path = root / "1_plan/index.md"
+            path = root / "plan/index.md"
             path.parent.mkdir()
-            path.write_text("`1_plan/index.md` §7\nplan §7\n", encoding="utf-8")
+            path.write_text("`plan/index.md` §7\nplan §7\n", encoding="utf-8")
             findings = check_docs.check_terminology(root, [path], None)
             legacy = [f for f in findings if f.code == "legacy-name"]
             self.assertEqual(len(legacy), 1)
@@ -311,7 +311,7 @@ class AuditTests(unittest.TestCase):
     def test_team_size_ignores_dates_person_months_and_negations(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            path = root / "1_plan/index.md"
+            path = root / "plan/index.md"
             path.parent.mkdir()
             path.write_text(
                 "# 方案\n\n> **版本**：v1.0\n\n## 1. 团队\n\n"
@@ -330,7 +330,7 @@ class AuditTests(unittest.TestCase):
     def test_team_size_still_flags_real_headcount_and_dedicated_tester_claims(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            path = root / "1_plan/index.md"
+            path = root / "plan/index.md"
             path.parent.mkdir()
             path.write_text(
                 "# 方案\n\n> **版本**：v1.0\n\n## 1. 团队\n\n"
